@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -61,6 +62,12 @@ func NewService(ctx context.Context, logger log.ContextLogger, tag string, optio
 		users:     make(map[string]*UserManager),
 		cachePath: options.CachePath,
 	}
+	if options.Secret == "" {
+		listenAddr := options.Listen.Build(netip.AddrFrom4([4]byte{127, 0, 0, 1}))
+		if !listenAddr.IsLoopback() {
+			logger.Warn("SSM API is listening on a non-loopback address without a secret: anyone who can reach it can read user passwords and manage users, set \"secret\" to require authentication")
+		}
+	}
 	inboundManager := service.FromContext[adapter.InboundManager](ctx)
 	if options.Servers.Size() == 0 {
 		return nil, E.New("missing servers")
@@ -77,7 +84,7 @@ func NewService(ctx context.Context, logger log.ContextLogger, tag string, optio
 		traffic := NewTrafficManager()
 		managedServer.SetTracker(traffic)
 		user := NewUserManager(managedServer, traffic)
-		chiRouter.Route(entry.Key, NewAPIServer(logger, traffic, user).Route)
+		chiRouter.Route(entry.Key, NewAPIServer(logger, options.Secret, traffic, user).Route)
 		s.traffics[entry.Key] = traffic
 		s.users[entry.Key] = user
 	}

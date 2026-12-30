@@ -8,5 +8,6 @@ type SSMAPIServiceOptions struct {
 	ListenOptions
 	Servers   *badjson.TypedMap[string, string] `json:"servers"`
 	CachePath string                            `json:"cache_path,omitempty"`
+	Secret    string                            `json:"secret,omitempty"`
 	InboundTLSOptionsContainer
 }

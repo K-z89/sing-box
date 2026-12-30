@@ -73,11 +73,17 @@ func (s *Service) saveCache() error {
 
 func (s *Service) writeCache(cacheBinary []byte) error {
 	basePath := filemanager.BasePath(s.ctx, s.cachePath)
-	err := filemanager.MkdirAll(s.ctx, filepath.Dir(basePath), 0o777)
+	err := filemanager.MkdirAll(s.ctx, filepath.Dir(basePath), 0o700)
 	if err != nil {
 		return err
 	}
-	err = filemanager.WriteFile(s.ctx, basePath, cacheBinary, 0o644)
+	// The cache holds plaintext user passwords: keep it owner-only,
+	// including tightening a file created by an older version.
+	err = filemanager.WriteFile(s.ctx, basePath, cacheBinary, 0o600)
+	if err != nil {
+		return err
+	}
+	err = os.Chmod(basePath, 0o600)
 	if err != nil {
 		return err
 	}

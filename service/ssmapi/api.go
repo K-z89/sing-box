@@ -1,7 +1,9 @@
 package ssmapi
 
 import (
+	"crypto/subtle"
 	"net/http"
+	"strings"
 
 	"github.com/sagernet/sing-box/common/badhttp"
 	C "github.com/sagernet/sing-box/constant"
@@ -13,20 +15,40 @@ import (
 
 type APIServer struct {
 	logger  logger.Logger
+	secret  string
 	traffic *TrafficManager
 	user    *UserManager
 }
 
-func NewAPIServer(logger logger.Logger, traffic *TrafficManager, user *UserManager) *APIServer {
+func NewAPIServer(logger logger.Logger, secret string, traffic *TrafficManager, user *UserManager) *APIServer {
 	return &APIServer{
 		logger:  logger,
+		secret:  secret,
 		traffic: traffic,
 		user:    user,
 	}
 }
 
+// authenticate requires "Authorization: Bearer <secret>" when a secret is
+// configured. The SSM API exposes user passwords and user management, so it
+// must not be reachable unauthenticated beyond a trusted local network.
+func (s *APIServer) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if s.secret != "" {
+			bearer, token, found := strings.Cut(request.Header.Get("Authorization"), " ")
+			if !found || bearer != "Bearer" || subtle.ConstantTimeCompare([]byte(token), []byte(s.secret)) != 1 {
+				writer.Header().Set("WWW-Authenticate", "Bearer")
+				writer.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
+
 func (s *APIServer) Route(r chi.Router) {
 	r.Route("/server/v1", func(r chi.Router) {
+		r.Use(s.authenticate)
 		r.Use(func(handler http.Handler) http.Handler {
 			return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				s.logger.Debug(request.Method, " ", request.RequestURI, " ", badhttp.SourceAddress(request))
